@@ -47,6 +47,7 @@ class FuelCalculator:
             
             # ★ リセット時は合計消費量も0に戻す
             self._base_consumed_total = 0.0 
+            self._last_ecu_fuel_used_raw = None
 
     @property
     def session_consumed_total(self) -> float:

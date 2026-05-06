@@ -19,7 +19,7 @@ cloudLaptimeApiEndpoint = os.environ.get("CLOUD_LAPTIME_API_ENDPOINT", "")
 
 # --- 燃料計算設定 ---
 INITIAL_FUEL_ML = float(os.environ.get("INITIAL_FUEL_ML", 4500.0))
-FUEL_SAVE_INTERVAL_MS = int(os.environ.get("FUEL_SAVE_INTERVAL_MS", 1000))
+FUEL_SAVE_INTERVAL_MS = int(os.environ.get("FUEL_SAVE_INTERVAL_MS", 30000))
 
 # ★変更: ECUからの "Fuel Used" (Raw) を ml に変換する係数
 # ユーザー指定の実測値係数
