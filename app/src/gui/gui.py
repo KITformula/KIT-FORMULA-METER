@@ -12,6 +12,7 @@ from src.gui.screens.menu_device import DeviceMenuScreen, GoProMenuScreen, PwmDe
 # ★この行が一番重要です！この行がないと InfoMenuScreen エラーが出ます
 from src.gui.screens.menu_info import InfoMenuScreen, MileageScreen
 
+from src.gui.screens.dashboard2 import Dashboard2Widget
 
 class MainDisplayWindow(QDialog):
     # アプリケーションへ通知するシグナル
@@ -53,6 +54,9 @@ class MainDisplayWindow(QDialog):
         # 1. Dashboard (Main View)
         self.dashboard = DashboardWidget(listener)
         self.dashboard.requestSetStartLine.connect(self.requestSetStartLine.emit)
+
+        self.dashboard2 = Dashboard2Widget(listener)
+        
 
         # 2. Main Menu
         self.settings = SettingsScreen()
@@ -149,6 +153,7 @@ class MainDisplayWindow(QDialog):
                   self.device_menu, self.gopro_screen,
                   self.info_menu, self.mileage_screen]:
             self.stack.addWidget(w)
+            self.stack.addWidget(self.dashboard2)
 
         layout = QGridLayout()
         layout.setContentsMargins(0, 0, 0, 0)
@@ -207,7 +212,13 @@ class MainDisplayWindow(QDialog):
         if hasattr(current_widget, "handle_input"):
             if current_widget.handle_input(input_type): return
         
-        # ダッシュボードからの移動はボタンを押しながら回したときのみ
-        if input_type in ["CW", "CCW"] and current_widget == self.dashboard:
-            if self._button_held:  # ← 条件追加
+       
+        if current_widget == self.dashboard and self._button_held:
+            if input_type == "CW":
                 self.stack.setCurrentWidget(self.settings)
+            elif input_type == "CCW":
+                self.stack.setCurrentWidget(self.dashboard2)  # ← 2個目のメーター画面
+
+        elif current_widget == self.dashboard2 and self._button_held:
+            if input_type == "CW":
+                self.stack.setCurrentWidget(self.dashboard)

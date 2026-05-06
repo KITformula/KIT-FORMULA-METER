@@ -315,6 +315,11 @@ class Application(QObject, WindowListener):
                 total_km,
             )
 
+            if hasattr(self.window, 'dashboard2'):
+                self.window.dashboard2.updateDashboard(
+                    self.vehicle_service.dash_info
+                )
+
     @pyqtSlot(int)
     def change_lsd_level(self, level: int):
         print(f"★ LSD Level Changed to: {level}")
