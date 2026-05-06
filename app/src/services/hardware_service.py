@@ -1,7 +1,7 @@
 from PyQt5.QtCore import QObject, pyqtSignal, Qt
 from src.tpms.tpms_worker import TpmsWorker
 from src.gps.gps_worker import GpsWorker
-from src.gopro.gopro_worker import GoProWorker
+from src.gopro.gopro_worker_ethernet import GoProWorker
 from src.hardware.encoder_worker import EncoderWorker
 from src.hardware.pwm_controller import RPiPwmController # ★追加
 from src.util import config

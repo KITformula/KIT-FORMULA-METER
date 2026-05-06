@@ -120,7 +120,7 @@ class GoProMenuScreen(QWidget):
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #008B8B; border: 2px solid #0FF; }
         """)
-        self.list.addItems(["1. Connect / Retry", "2. Disconnect", "3. Record START", "4. Record STOP", "5. << BACK"])
+        self.list.addItems(["1. Record START", "2. Record STOP", "3. << BACK"])
         self.list.setCurrentRow(0)
         self.layout.addWidget(self.list)
         
@@ -144,10 +144,8 @@ class GoProMenuScreen(QWidget):
         if i == "CW": self.list.setCurrentRow(0 if row >= 4 else row + 1); return True
         elif i == "CCW": self.list.setCurrentRow(4 if row <= 0 else row - 1); return True
         elif i == "ENTER":
-            if row == 0: self.requestConnect.emit()
-            elif row == 1: self.update_status("Disconnecting..."); self.requestDisconnect.emit()
-            elif row == 2: self.requestRecStart.emit()
-            elif row == 3: self.requestRecStop.emit()
-            elif row == 4: self.requestBack.emit()
+            if row == 0: self.requestRecStart.emit()
+            elif row == 1: self.requestRecStop.emit()
+            elif row == 2: self.requestBack.emit()
             return True
         return False

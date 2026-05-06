@@ -39,7 +39,7 @@ class Application(QObject, WindowListener):
         self.current_lsd_level = 1
         self.update_count = 0
 
-        self.gopro_connected = False
+        self.gopro_connected = True
         self.is_auto_recording = False
 
         if config.debug:
@@ -154,6 +154,12 @@ class Application(QObject, WindowListener):
         )
 
 
+        self.window.requestGoProRecStart.connect(
+        self.hardware_service.gopro_worker.send_command_record_start
+        )
+        self.window.requestGoProRecStop.connect(
+        self.hardware_service.gopro_worker.send_command_record_stop
+        )
 
         self.hardware_service.gopro_worker.status_changed.connect(
             self.window.updateGoProStatus, type=Qt.QueuedConnection
@@ -289,7 +295,7 @@ class Application(QObject, WindowListener):
         # GoPro Auto Rec
         if self.gopro_connected:
             current_rpm = self.vehicle_service.dash_info.rpm
-            if current_rpm >= 500 and not self.is_auto_recording:
+            if current_rpm >= 1500 and not self.is_auto_recording:
                 print(f"★ Engine Started (RPM {current_rpm}): Auto-Starting GoPro Recording")
                 self.hardware_service.gopro_worker.send_command_record_start()
                 self.is_auto_recording = True
