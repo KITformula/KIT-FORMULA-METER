@@ -317,7 +317,9 @@ class Application(QObject, WindowListener):
 
             if hasattr(self.window, 'dashboard2'):
                 self.window.dashboard2.updateDashboard(
-                    self.vehicle_service.dash_info
+                    self.vehicle_service.dash_info,
+                    self.vehicle_service.fuel_percentage,
+                    self.latest_tpms_data,
                 )
 
     @pyqtSlot(int)

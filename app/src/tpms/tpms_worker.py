@@ -1,4 +1,5 @@
 import json
+import math
 import random  # ★ 2. モックのランダムデータ用にインポート
 import subprocess
 import threading
@@ -104,14 +105,17 @@ class TpmsWorker(QObject):
 
         while self.is_running:
             try:
+                t = time.time()
                 # 4つのタイヤのモックデータを作成
-                for sensor_id, position in self.id_map.items():
-                    
+                for idx, (sensor_id, position) in enumerate(self.id_map.items()):
+
                     # 補正前の 'rtl_433っぽい' 生データを作成
-                    # Pressure (例: 200kPa前後, 10kPa単位丸め前の値)
-                    raw_pressure = round(200.0 + random.uniform(-10.0, 10.0), 1)
-                    # Temperature (例: 25C前後)
-                    raw_temperature = round(25.0 + random.uniform(-5.0, 5.0), 1)
+                    # 補正後 100〜200 kPa になる raw 値 (42〜82 kPa)
+                    # get_correct_pressure_kpa(42)≈100kPa, (82)≈196kPa
+                    # 緑(130-170)/黄(110-190)/赤(<110,>190) を全通過、タイヤごとに位相をずらす
+                    # 10秒周期 (0.628)、タイヤごとに位相をずらす
+                    raw_pressure = round(62.0 + 20.0 * math.sin(t * 0.628 + idx * 1.0), 1)
+                    raw_temperature = round(55.0 + 30.0 * math.sin(t * 0.628 + idx * 0.7), 1)
                     
                     # ★ 補正計算の実行 (モックデータにも適用) ★
                     correct_pressure = get_correct_pressure_kpa(raw_pressure)

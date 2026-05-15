@@ -2,11 +2,9 @@ import threading
 import time
 import logging
 from src.telemetry.google_sheets_sender import GoogleSheetsSender
-# from src.telemetry.mqtt_sender import MqttTelemetrySender
-from src.telemetry.plotjuggler_sender import PlotJugglerSender
+from src.telemetry.mqtt_sender import MqttTelemetrySender
 from src.logger.csv_logger import CsvLogger
 from src.mileage.mileage_tracker import MileageTracker
-
 logger = logging.getLogger(__name__)
 
 class TelemetryService:
@@ -15,17 +13,14 @@ class TelemetryService:
             json_keyfile="service_account.json", spreadsheet_name="KIT_FORMULA_Log_2026"
         )
         
-        # ▼▼▼ MQTT (HiveMQ) の停止 ▼▼▼
-        # self.mqtt_sender = MqttTelemetrySender()
-        # self.mqtt_sender.start()
-
-        # PlotJuggler送信機の初期化と開始
-        self.pj_sender = PlotJugglerSender()
-        self.pj_sender.start()
+        self.mqtt_sender = MqttTelemetrySender()
+        self.mqtt_sender.start()
 
         self.logger = CsvLogger(base_dir="logs")
         self.mileage_tracker = MileageTracker()
         self.last_processed_lap = 0
+        self._last_mileage_total_km = None  # 前回ラップ完了時の総走行距離
+        self._last_mqtt_slow_send = 0.0     # 停止時の低頻度送信タイムスタンプ
         
         # ログ用スレッド管理
         self._logging_thread = None
@@ -103,13 +98,16 @@ class TelemetryService:
         GUIスレッド(QTimer)から呼ばれる処理。
         ここには「リアルタイム性が重要でない」または「イベント駆動」の処理だけ残す。
         """
-        # 1. MQTT送信 (停止中)
-        # ▼▼▼ ここもコメントアウトしました ▼▼▼
-        # self.mqtt_sender.send(dash_info, fuel_percent, tpms_data)
-
-        # PlotJugglerへの送信 (UDPなので軽量、GUI更新と同じタイミングで送信)
-        if dash_info and dash_info.rpm >= 500:
-            self.pj_sender.send(dash_info, fuel_percent, tpms_data)
+        if dash_info:
+            if dash_info.rpm > 0:
+                # エンジン始動中: 20Hz（QTimerの50ms周期そのまま）
+                self.mqtt_sender.send(dash_info, fuel_percent, tpms_data, gps_data)
+            else:
+                # エンジン停止(0RPM): 5秒に1回
+                now = time.monotonic()
+                if now - self._last_mqtt_slow_send >= 5.0:
+                    self.mqtt_sender.send(dash_info, fuel_percent, tpms_data, gps_data)
+                    self._last_mqtt_slow_send = now
        
 
         # 2. Google Sheets送信 (ラップ更新時)
@@ -124,9 +122,24 @@ class TelemetryService:
                     f"★ Lap Update Detected: {self.last_processed_lap} -> {dash_info.lapCount}. Sending to Sheets..."
                 )
                 self.sender.send(dash_info, fuel_percent, tpms_data)
+
+                daily_km, total_km = self.mileage_tracker.get_mileage()
+                if self._last_mileage_total_km is None:
+                    # 初回: セッション開始前の保存値を基準にする
+                    self._last_mileage_total_km = self.mileage_tracker.loaded_total_km
+                delta_km = total_km - self._last_mileage_total_km
+                self._last_mileage_total_km = total_km
+
+                self.sender.send_mileage(
+                    driver=dash_info.driver,
+                    tire=getattr(dash_info, "tireSet", getattr(dash_info, "tire", "Unknown")),
+                    daily_km=daily_km,
+                    total_km=total_km,
+                    delta_km=delta_km,
+                )
             else:
                 print(f"★ Lap Update Detected (First Lap): {dash_info.lapCount}. Not sending yet.")
-            
+
             self.last_processed_lap = dash_info.lapCount
 
         # 3. 走行距離積算
@@ -145,8 +158,4 @@ class TelemetryService:
         if self.logger.is_active:
             self.logger.stop()
         self.sender.stop()
-        
-        # ▼▼▼ ここもコメントアウトしました ▼▼▼
-        # self.mqtt_sender.stop()
-        
-        self.pj_sender.stop()
+        self.mqtt_sender.stop()
