@@ -102,6 +102,7 @@ class MqttTelemetrySender(TelemetrySender):
         # --- エンジン追加センサー ---
         payload_data["lam"] = round(safe_val(getattr(info, "lambda1", 0)), 3)
         payload_data["map"] = round(safe_val(getattr(info, "manifoldPressure", 0)), 2)
+        payload_data["aux5"] = int(safe_val(getattr(info, "aux5DutyCycle", 0)))
 
         # --- 燃料 ---
         payload_data["fp"] = round(fuel_percent, 2)
