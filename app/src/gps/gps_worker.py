@@ -121,13 +121,13 @@ class GpsWorker(QObject):
         """デバッグ用: 円を描いて走行するデータを生成 (時間補正版)"""
         print("★ GPS Worker: Mock Mode Started")
 
-        # 基準点 (適当なサーキットの座標など)
-        center_lat = 35.3700
-        center_lon = 138.9285
-        
+        # 基準点
+        center_lat = 33.74755832014639
+        center_lon = 130.63955855246516
+
         # 設定
-        radius_meters = 200.0
-        speed_kmh = 180.0  # 180km/h
+        radius_meters = 35.0
+        speed_kmh = 30.0
 
         # 角度 (ラジアン)
         angle = 0.0
@@ -145,9 +145,9 @@ class GpsWorker(QObject):
             last_time = now
 
             # 座標計算
-            # 緯度1度≒111km, 経度1度≒91km
+            # 緯度1度≒111km, 経度1度≒111km×cos(lat) (33.748°→約92.3km)
             lat_offset = (radius_meters * math.sin(angle)) / 111000.0
-            lon_offset = (radius_meters * math.cos(angle)) / 91000.0
+            lon_offset = (radius_meters * math.cos(angle)) / 92300.0
 
             current_lat = center_lat + lat_offset
             current_lon = center_lon + lon_offset

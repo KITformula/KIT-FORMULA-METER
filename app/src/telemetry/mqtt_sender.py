@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from typing import Any, Optional
 
 import paho.mqtt.client as mqtt
 
@@ -61,7 +62,7 @@ class MqttTelemetrySender(TelemetrySender):
             self.client.disconnect()
             logger.info("MQTT connection stopped.")
 
-    def send(self, info: DashMachineInfo, fuel_percent: float, tpms_data: dict, gps_data: dict = None) -> None:
+    def send(self, info: DashMachineInfo, fuel_percent: float, tpms_data: dict, gps_data: Optional[dict] = None) -> None:
         if not self.is_connected:
             return
 
@@ -71,7 +72,7 @@ class MqttTelemetrySender(TelemetrySender):
             except (TypeError, ValueError):
                 return 0.0
 
-        payload_data = {}
+        payload_data: dict[str, Any] = {}
 
         # --- 基本データ ---
         payload_data["rpm"] = int(safe_val(getattr(info, "rpm", 0)))
@@ -103,6 +104,8 @@ class MqttTelemetrySender(TelemetrySender):
         payload_data["lam"] = round(safe_val(getattr(info, "lambda1", 0)), 3)
         payload_data["map"] = round(safe_val(getattr(info, "manifoldPressure", 0)), 2)
         payload_data["aux5"] = int(safe_val(getattr(info, "aux5DutyCycle", 0)))
+        payload_data["fan"] = int(safe_val(getattr(info, "radiatorFan", 0)))
+        payload_data["pump"] = int(safe_val(getattr(info, "waterPump", 0)))
 
         # --- 燃料 ---
         payload_data["fp"] = round(fuel_percent, 2)

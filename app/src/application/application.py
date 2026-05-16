@@ -106,6 +106,8 @@ class Application(QObject, WindowListener):
         pump_val = self.settings.get("water_pump", 0)
         self.hardware_service.set_radiator_fan(fan_val)
         self.hardware_service.set_water_pump(pump_val)
+        self.vehicle_service.dash_info.radiatorFan = fan_val
+        self.vehicle_service.dash_info.waterPump = pump_val
 
         # ★追加: 初期設定をGUIに渡す
         self.window = MainDisplayWindow(self, initial_settings=self.settings.settings)
@@ -200,12 +202,16 @@ class Application(QObject, WindowListener):
         print(f"★ Radiator Fan Changed to: {percent}%")
         self.settings.set("radiator_fan", percent)
         self.hardware_service.set_radiator_fan(percent)
+        if self.vehicle_service:
+            self.vehicle_service.dash_info.radiatorFan = percent
 
     @pyqtSlot(int)
     def change_water_pump(self, percent: int):
         print(f"★ Water Pump Changed to: {percent}%")
         self.settings.set("water_pump", percent)
         self.hardware_service.set_water_pump(percent)
+        if self.vehicle_service:
+            self.vehicle_service.dash_info.waterPump = percent
 
     @pyqtSlot()
     def save_states_periodically(self):
