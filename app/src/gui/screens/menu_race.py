@@ -82,7 +82,7 @@ class DriverSelectScreen(QWidget):
         # 先にリストを配置する
         self.list = QListWidget()
         self.list.setStyleSheet("""
-            QListWidget { font-size: 40px; background-color: #222; color: white; } 
+            QListWidget { font-size: 40px; background-color: #222; color: white; }
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #006400; border: 2px solid #00FF00; }
         """)

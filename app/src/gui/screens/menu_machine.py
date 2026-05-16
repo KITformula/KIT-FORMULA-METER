@@ -5,31 +5,27 @@ from PyQt5.QtWidgets import QLabel, QVBoxLayout, QListWidget, QWidget
 class MachineMenuScreen(QWidget):
     requestOpenLSD = pyqtSignal()
     requestOpenFuel = pyqtSignal()
-    requestOpenTire = pyqtSignal()  # ★追加シグナル
-    requestOpenRadiatorFan = pyqtSignal() # ★追加
-    requestOpenWaterPump = pyqtSignal()   # ★追加
+    requestOpenTire = pyqtSignal()
+    requestOpenPwm = pyqtSignal()
     requestBack = pyqtSignal()
 
     def __init__(self):
         super().__init__()
         self.layout = QVBoxLayout()
         self.layout.addWidget(QLabel("MACHINE SETUP", alignment=Qt.AlignCenter, styleSheet="font-size: 32px; font-weight: bold; color: orange; margin-bottom: 10px;"))
-        
+
         self.list = QListWidget()
         self.list.setStyleSheet("""
-            QListWidget { font-size: 40px; background-color: #222; color: white; border: 2px solid #555; } 
+            QListWidget { font-size: 40px; background-color: #222; color: white; border: 2px solid #555; }
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #8B4500; border: 2px solid orange; }
         """)
-        # ★メニュー項目を追加
-        # 項目を追加
         self.list.addItems([
-            "1. LSD Setup >", 
-            "2. Fuel Reset >", 
-            "3. Tire Select >", 
-            "4. Radiator Fan >", 
-            "5. Water Pump >", 
-            "6. << BACK"
+            "1. LSD Setup >",
+            "2. Fuel Reset >",
+            "3. Tire Select >",
+            "4. PWM Control >",
+            "5. << BACK"
         ])
         self.list.setCurrentRow(0)
         self.layout.addWidget(self.list)
@@ -38,15 +34,14 @@ class MachineMenuScreen(QWidget):
 
     def handle_input(self, i):
         row = self.list.currentRow()
-        if i == "CW": self.list.setCurrentRow(0 if row >= 5 else row + 1); return True
-        elif i == "CCW": self.list.setCurrentRow(5 if row <= 0 else row - 1); return True
+        if i == "CW": self.list.setCurrentRow(0 if row >= 4 else row + 1); return True
+        elif i == "CCW": self.list.setCurrentRow(4 if row <= 0 else row - 1); return True
         elif i == "ENTER":
             if row == 0: self.requestOpenLSD.emit()
             elif row == 1: self.requestOpenFuel.emit()
             elif row == 2: self.requestOpenTire.emit()
-            elif row == 3: self.requestOpenRadiatorFan.emit()
-            elif row == 4: self.requestOpenWaterPump.emit()
-            elif row == 5: self.requestBack.emit()
+            elif row == 3: self.requestOpenPwm.emit()
+            elif row == 4: self.requestBack.emit()
             return True
         return False
 # --- Sub Screens ---
@@ -100,7 +95,103 @@ class FuelResetScreen(QWidget):
         elif i in ["CW", "CCW"]: self.requestBack.emit(); return True
         return False
 
-# ★追加: タイヤ選択画面
+class PwmCombinedScreen(QWidget):
+    """Radiator Fan と Water Pump を1画面で設定するPWM統合画面"""
+    requestBack = pyqtSignal()
+    fanChanged = pyqtSignal(int)
+    pumpChanged = pyqtSignal(int)
+
+    def __init__(self, fan_value: int = 0, pump_value: int = 0):
+        super().__init__()
+        self._fan = fan_value
+        self._pump = pump_value
+        self._edit_mode = False
+        self._edit_target = -1  # 0=FAN, 1=PUMP
+
+        layout = QVBoxLayout()
+        layout.addWidget(QLabel("PWM CONTROL", alignment=Qt.AlignCenter,
+                                styleSheet="font-size: 32px; font-weight: bold; color: #0FF; margin-bottom: 10px;"))
+
+        self.list = QListWidget()
+        self.list.setStyleSheet("""
+            QListWidget { font-size: 40px; background-color: #222; color: white; border: 2px solid #555; }
+            QListWidget::item { padding: 20px; }
+            QListWidget::item:selected { background-color: #008B8B; border: 2px solid #0FF; }
+        """)
+        self._refresh_list()
+        self.list.setCurrentRow(0)
+        layout.addWidget(self.list)
+
+        self._hint = QLabel("Push: SELECT  /  Rotary: Move", alignment=Qt.AlignCenter,
+                            styleSheet="font-size: 20px; color: #AAA; margin-top: 6px;")
+        layout.addWidget(self._hint)
+        self.setLayout(layout)
+        p = self.palette(); p.setColor(self.backgroundRole(), QColor("#333")); self.setPalette(p); self.setAutoFillBackground(True)
+
+    def _refresh_list(self):
+        row = self.list.currentRow() if self.list.count() > 0 else 0
+        fan_mark  = ">> " if (self._edit_mode and self._edit_target == 0) else "    "
+        pump_mark = ">> " if (self._edit_mode and self._edit_target == 1) else "    "
+        self.list.clear()
+        self.list.addItems([
+            f"{fan_mark}Radiator Fan   {self._fan}%",
+            f"{pump_mark}Water Pump    {self._pump}%",
+            "    << BACK",
+        ])
+        self.list.setCurrentRow(max(0, row))
+
+    def set_fan(self, v: int):
+        self._fan = v
+        self._refresh_list()
+
+    def set_pump(self, v: int):
+        self._pump = v
+        self._refresh_list()
+
+    def handle_input(self, input_type: str) -> bool:
+        row = self.list.currentRow()
+
+        if self._edit_mode:
+            if input_type == "CW":
+                self._adjust(+10)
+            elif input_type == "CCW":
+                self._adjust(-10)
+            elif input_type == "ENTER":
+                self._edit_mode = False
+                self._hint.setText("Push: SELECT  /  Rotary: Move")
+                self._refresh_list()
+            return True
+
+        if input_type == "CW":
+            self.list.setCurrentRow(0 if row >= 2 else row + 1)
+        elif input_type == "CCW":
+            self.list.setCurrentRow(2 if row <= 0 else row - 1)
+        elif input_type == "ENTER":
+            if row == 0:
+                self._edit_mode = True
+                self._edit_target = 0
+                self._hint.setText("Rotary: ±10%  /  Push: Confirm")
+                self._refresh_list()
+            elif row == 1:
+                self._edit_mode = True
+                self._edit_target = 1
+                self._hint.setText("Rotary: ±10%  /  Push: Confirm")
+                self._refresh_list()
+            elif row == 2:
+                self.requestBack.emit()
+        return True
+
+    def _adjust(self, delta: int):
+        if self._edit_target == 0:
+            self._fan = max(0, min(100, self._fan + delta))
+            self.fanChanged.emit(self._fan)
+        else:
+            self._pump = max(0, min(100, self._pump + delta))
+            self.pumpChanged.emit(self._pump)
+        self._refresh_list()
+
+
+# タイヤ選択画面
 class TireSelectScreen(QWidget):
     tireSetChanged = pyqtSignal(str)
     requestBack = pyqtSignal()
@@ -112,7 +203,7 @@ class TireSelectScreen(QWidget):
         
         self.list = QListWidget()
         self.list.setStyleSheet("""
-            QListWidget { font-size: 40px; background-color: #222; color: white; } 
+            QListWidget { font-size: 40px; background-color: #222; color: white; }
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #556B2F; border: 2px solid #ADFF2F; }
         """)

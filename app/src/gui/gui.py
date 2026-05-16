@@ -1,13 +1,14 @@
-from PyQt5.QtCore import pyqtSignal, Qt
-from PyQt5.QtGui import QColor
+from PyQt5.QtCore import pyqtSignal, Qt, QTimer
+from PyQt5.QtGui import QColor, QKeyEvent
 from PyQt5.QtWidgets import QDialog, QGridLayout, QStackedWidget, QApplication
+from src.util import config
 
 # 分割したファイルのインポート
 from src.gui.screens.dashboard import DashboardWidget, WindowListener
 from src.gui.screens.menu_main import SettingsScreen
 from src.gui.screens.menu_race import RaceMenuScreen, DriverSelectScreen, GpsSetScreen, GpsSectorScreen, TargetLapsScreen
-from src.gui.screens.menu_machine import MachineMenuScreen, LSDMenuScreen, FuelResetScreen, TireSelectScreen
-from src.gui.screens.menu_device import DeviceMenuScreen, GoProMenuScreen, PwmDeviceMenuScreen
+from src.gui.screens.menu_machine import MachineMenuScreen, LSDMenuScreen, FuelResetScreen, TireSelectScreen, PwmCombinedScreen
+from src.gui.screens.menu_device import DeviceMenuScreen, GoProMenuScreen
 
 # ★この行が一番重要です！この行がないと InfoMenuScreen エラーが出ます
 from src.gui.screens.menu_info import InfoMenuScreen, MileageScreen
@@ -39,11 +40,19 @@ class MainDisplayWindow(QDialog):
         palette.setColor(self.backgroundRole(), QColor("#000"))
         palette.setColor(self.foregroundRole(), QColor("#FFF"))
         self.setPalette(palette)
-        self.setCursor(Qt.BlankCursor)
+        if not config.debug:
+            self.setCursor(Qt.BlankCursor)
 
         self.listener = listener
         self.stack = QStackedWidget()
         self._button_held = False
+        self._debug_enter_held = False
+
+        # アクセラモード突入用タイマー (2秒長押し)
+        self._enter_accel_timer = QTimer(self)
+        self._enter_accel_timer.setSingleShot(True)
+        self._enter_accel_timer.setInterval(2000)
+        self._enter_accel_timer.timeout.connect(self._on_enter_accel_triggered)
 
         # 設定のデフォルト値
         fan_val = initial_settings.get("radiator_fan", 0) if initial_settings else 0
@@ -99,9 +108,8 @@ class MainDisplayWindow(QDialog):
         self.machine_menu = MachineMenuScreen()
         self.machine_menu.requestOpenLSD.connect(lambda: self.stack.setCurrentWidget(self.lsd_screen))
         self.machine_menu.requestOpenFuel.connect(lambda: self.stack.setCurrentWidget(self.fuel_screen))
-        self.machine_menu.requestOpenTire.connect(lambda: self.stack.setCurrentWidget(self.tire_screen)) 
-        self.machine_menu.requestOpenRadiatorFan.connect(lambda: self.stack.setCurrentWidget(self.fan_screen))
-        self.machine_menu.requestOpenWaterPump.connect(lambda: self.stack.setCurrentWidget(self.pump_screen))
+        self.machine_menu.requestOpenTire.connect(lambda: self.stack.setCurrentWidget(self.tire_screen))
+        self.machine_menu.requestOpenPwm.connect(lambda: self.stack.setCurrentWidget(self.pwm_screen))
         self.machine_menu.requestBack.connect(self.return_to_settings)
 
         self.lsd_screen = LSDMenuScreen()
@@ -118,13 +126,9 @@ class MainDisplayWindow(QDialog):
         self.tire_screen.tireSetChanged.connect(self.requestTireChange.emit)
         self.tire_screen.requestBack.connect(lambda: self.stack.setCurrentWidget(self.machine_menu))
 
-        self.fan_screen = PwmDeviceMenuScreen("Radiator Fan", initial_value=fan_val)
-        self.fan_screen.valueChanged.connect(self.requestRadiatorFanChange.emit)
-        self.fan_screen.requestBack.connect(lambda: self.stack.setCurrentWidget(self.machine_menu))
-
-        self.pump_screen = PwmDeviceMenuScreen("Water Pump", initial_value=pump_val)
-        self.pump_screen.valueChanged.connect(self.requestWaterPumpChange.emit)
-        self.pump_screen.requestBack.connect(lambda: self.stack.setCurrentWidget(self.machine_menu))
+        self.pwm_screen = PwmCombinedScreen(fan_value=fan_val, pump_value=pump_val)
+        self.pwm_screen.fanChanged.connect(self.requestRadiatorFanChange.emit)
+        self.pwm_screen.pumpChanged.connect(self.requestWaterPumpChange.emit)
 
         # [DEVICES]
         self.device_menu = DeviceMenuScreen()
@@ -146,14 +150,18 @@ class MainDisplayWindow(QDialog):
         self.mileage_screen = MileageScreen()
         self.mileage_screen.requestBack.connect(lambda: self.stack.setCurrentWidget(self.info_menu))
 
+        self.pwm_screen.requestBack.connect(lambda: self.stack.setCurrentWidget(self.machine_menu))
+
         # Stackに追加
-        for w in [self.dashboard, self.settings, 
+        for w in [self.dashboard, self.settings,
                   self.race_menu, self.driver_screen, self.gps_set_screen, self.gps_sector_screen, self.target_laps_screen,
-                  self.machine_menu, self.lsd_screen, self.fuel_screen, self.tire_screen, self.fan_screen, self.pump_screen,
+                  self.machine_menu, self.lsd_screen, self.fuel_screen, self.tire_screen, self.pwm_screen,
                   self.device_menu, self.gopro_screen,
                   self.info_menu, self.mileage_screen]:
             self.stack.addWidget(w)
             self.stack.addWidget(self.dashboard2)
+
+        self.dashboard2.requestReturnToDashboard.connect(self._on_return_to_dashboard)
 
         layout = QGridLayout()
         layout.setContentsMargins(0, 0, 0, 0)
@@ -161,16 +169,40 @@ class MainDisplayWindow(QDialog):
         self.setLayout(layout)
 
 
-    def keyPressEvent(self, event):
-        """
-        キーボード入力を処理するイベントハンドラ。
-        ESCキーが押されたらアプリケーションを終了する。
-        """
-        if event.key() == Qt.Key_Escape:
+    def keyPressEvent(self, event: QKeyEvent):
+        if event.isAutoRepeat():
+            return
+        key = event.key()
+        if key == Qt.Key_Escape:
             print("ESCキーが押されました。アプリを終了します。")
-            self.close()  # ウィンドウを閉じる
+            self.close()
+            return
+        if config.debug:
+            if key in (Qt.Key_Right, Qt.Key_Down):
+                self.input_cw()
+            elif key in (Qt.Key_Left, Qt.Key_Up):
+                self.input_ccw()
+            elif key == Qt.Key_Return or key == Qt.Key_Enter:
+                self._debug_enter_held = True
+                self.input_button_press()
+                self.input_enter()
+            else:
+                super().keyPressEvent(event)
         else:
             super().keyPressEvent(event)
+
+    def keyReleaseEvent(self, event: QKeyEvent):
+        if event.isAutoRepeat():
+            return
+        if config.debug:
+            key = event.key()
+            if key == Qt.Key_Return or key == Qt.Key_Enter:
+                self._debug_enter_held = False
+                self.input_button_release()
+            else:
+                super().keyReleaseEvent(event)
+        else:
+            super().keyReleaseEvent(event)
 
     def return_to_settings(self):
         self.stack.setCurrentWidget(self.settings)
@@ -204,8 +236,29 @@ class MainDisplayWindow(QDialog):
     def input_cw(self): self._dispatch_input("CW")
     def input_ccw(self): self._dispatch_input("CCW")
     def input_enter(self): self._dispatch_input("ENTER")
-    def input_button_press(self): self._button_held = True    # ← 追加
-    def input_button_release(self): self._button_held = False  # ← 追加
+    def input_button_press(self):
+        self._button_held = True
+        current = self.stack.currentWidget()
+        if current == self.dashboard:
+            self._enter_accel_timer.start()
+        elif current == self.dashboard2:
+            self.dashboard2.on_button_press()
+
+    def input_button_release(self):
+        self._button_held = False
+        self._enter_accel_timer.stop()
+        if self.stack.currentWidget() == self.dashboard2:
+            self.dashboard2.on_button_release()
+
+    def _on_enter_accel_triggered(self):
+        """dashboardで2秒長押し完了 → アクセラモードへ"""
+        self._button_held = False
+        self.dashboard2.enter_accel_mode()
+        self.stack.setCurrentWidget(self.dashboard2)
+
+    def _on_return_to_dashboard(self):
+        """アクセラモードで2秒長押し完了 → dashboardへ"""
+        self.stack.setCurrentWidget(self.dashboard)
 
     def _dispatch_input(self, input_type):
         current_widget = self.stack.currentWidget()

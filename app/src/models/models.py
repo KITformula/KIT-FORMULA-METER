@@ -239,6 +239,13 @@ class DashMachineInfo:
     # ★追加: タイヤセット情報
     tireSet: str
 
+    # Auxiliary O/P 5 Duty Cycle (1% scaling, 0 or 100)
+    aux5DutyCycle: int
+
+    # PWM制御値 (0-100%)
+    radiatorFan: int
+    waterPump: int
+
     def __init__(self) -> None:
         self.rpm = Rpm(0)
         self.speed = 0.0
@@ -275,6 +282,10 @@ class DashMachineInfo:
         
         # ★初期値: Dry 1
         self.tireSet = "Dry 1"
+
+        self.aux5DutyCycle = 0
+        self.radiatorFan = 0
+        self.waterPump = 0
 
     def setRpm(self, rpm: int):
         self.rpm = Rpm(rpm)

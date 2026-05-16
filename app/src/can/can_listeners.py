@@ -108,6 +108,11 @@ class DashInfoListener(can.Listener):
             la1_val = round(int.from_bytes(self.buffer[14:16], "big") * 0.001, 3)
             self.dashMachineInfo.lambda1 = la1_val
 
+            # --- Auxiliary O/P 5 Duty Cycle (Bytes 102:103) ---
+            # 1% scaling (0–100)
+            aux5_val = int.from_bytes(self.buffer[102:104], "big")
+            self.dashMachineInfo.aux5DutyCycle = aux5_val
+
             # --- Fuel Used (Bytes 92:93) ---
             raw_fuel_used_value = int.from_bytes(self.buffer[92:94], "big")
             fuel_used_ml = raw_fuel_used_value * config.FUEL_USED_SCALING

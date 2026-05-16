@@ -1,6 +1,7 @@
 import json
 import logging
 import time
+from typing import Any, Optional
 
 import paho.mqtt.client as mqtt
 
@@ -10,22 +11,12 @@ from src.util import config
 
 logger = logging.getLogger(__name__)
 
-# ★プロジェクトの要求頻度: 100ms (0.1秒) に設定
-SEND_INTERVAL_SEC = 0.1
-
 
 class MqttTelemetrySender(TelemetrySender):
-    """
-    MQTT (HiveMQ Cloud) を利用して車両データをリアルタイム送信するクラス
-    """
 
     def __init__(self):
         unique_id = f"pi-telemetry-{config.machineId}-{int(time.time() * 1000)}"
-
-        self.client = mqtt.Client(
-            client_id=unique_id,
-            clean_session=True,
-        )
+        self.client = mqtt.Client(client_id=unique_id, clean_session=True)
         self.is_connected = False
         self._setup_client()
 
@@ -43,8 +34,6 @@ class MqttTelemetrySender(TelemetrySender):
             logger.warning("MQTT Disconnected unexpectedly. Attempting to reconnect...")
 
     def _setup_client(self):
-        # self.client.tls_set()
-        # self.client.username_pw_set(config.MQTT_USERNAME, config.MQTT_PASSWORD)
         self.client.on_connect = self._on_connect
         self.client.on_disconnect = self._on_disconnect
         self.client.reconnect_delay_set(min_delay=1, max_delay=30)
@@ -73,19 +62,9 @@ class MqttTelemetrySender(TelemetrySender):
             self.client.disconnect()
             logger.info("MQTT connection stopped.")
 
-    def send(self, info: DashMachineInfo, fuel_percent: float, tpms_data: dict) -> None:
-        
+    def send(self, info: DashMachineInfo, fuel_percent: float, tpms_data: dict, gps_data: Optional[dict] = None) -> None:
         if not self.is_connected:
             return
-
-    def send(self, info: DashMachineInfo, fuel_percent: float, tpms_data: dict) -> None:
-        if not self.is_connected:
-            return
-            
-        # ★追加: デバッグモードならコンソールに出力するだけで送信をスキップ
-        # if config.debug:
-        #     logger.debug("Debug Mode: Skipped MQTT Send.")
-        #     return
 
         def safe_val(val):
             try:
@@ -93,7 +72,7 @@ class MqttTelemetrySender(TelemetrySender):
             except (TypeError, ValueError):
                 return 0.0
 
-        payload_data = {}
+        payload_data: dict[str, Any] = {}
 
         # --- 基本データ ---
         payload_data["rpm"] = int(safe_val(getattr(info, "rpm", 0)))
@@ -104,10 +83,7 @@ class MqttTelemetrySender(TelemetrySender):
             if hasattr(info, "gearVoltage")
             else GearType.NEUTRAL
         )
-        if gear_type == GearType.NEUTRAL:
-            payload_data["gr"] = "N"
-        else:
-            payload_data["gr"] = str(gear_type.value)
+        payload_data["gr"] = 0 if gear_type == GearType.NEUTRAL else int(safe_val(gear_type.value))
 
         # --- センサーデータ ---
         payload_data["wt"] = round(safe_val(getattr(info, "waterTemp", 0)), 1)
@@ -115,10 +91,7 @@ class MqttTelemetrySender(TelemetrySender):
         payload_data["tp"] = round(safe_val(getattr(info, "throttlePosition", 0)), 1)
 
         oil_press_obj = getattr(info, "oilPress", None)
-        if oil_press_obj and hasattr(oil_press_obj, "oilPress"):
-            payload_data["op"] = round(safe_val(oil_press_obj.oilPress), 2)
-        else:
-            payload_data["op"] = 0.0
+        payload_data["op"] = round(safe_val(oil_press_obj.oilPress), 2) if (oil_press_obj and hasattr(oil_press_obj, "oilPress")) else 0.0
 
         payload_data["v"] = round(safe_val(getattr(info, "batteryVoltage", 0)), 1)
 
@@ -127,22 +100,29 @@ class MqttTelemetrySender(TelemetrySender):
         payload_data["clt"] = round(safe_val(getattr(info, "currentLapTime", 0)), 3)
         payload_data["ltd"] = round(safe_val(getattr(info, "lapTimeDiff", 0)), 3)
 
-        # --- 燃料とTPMSデータ ---
-        payload_data["fp"] = round(fuel_percent, 2)
-        
-        # もし積算使用量も送信したい場合は以下を追加
-        # payload_data["fuel_used_L"] = round(safe_val(getattr(info, "fuelUsed", 0)) / 1000.0, 3)
+        # --- エンジン追加センサー ---
+        payload_data["lam"] = round(safe_val(getattr(info, "lambda1", 0)), 3)
+        payload_data["map"] = round(safe_val(getattr(info, "manifoldPressure", 0)), 2)
+        payload_data["aux5"] = int(safe_val(getattr(info, "aux5DutyCycle", 0)))
+        payload_data["fan"] = int(safe_val(getattr(info, "radiatorFan", 0)))
+        payload_data["pump"] = int(safe_val(getattr(info, "waterPump", 0)))
 
+        # --- 燃料 ---
+        payload_data["fp"] = round(fuel_percent, 2)
+
+        # --- GPS ---
+        gps = gps_data or {}
+        payload_data["lat"] = round(safe_val(gps.get("latitude", 0)), 7)
+        payload_data["lon"] = round(safe_val(gps.get("longitude", 0)), 7)
+
+        # --- TPMS ---
         for wheel, data in tpms_data.items():
-            wheel_key = wheel.lower()  # fr, fl, rr, rl
-            payload_data[f"t_{wheel_key}_p"] = data.get("pressure_psi")
-            payload_data[f"t_{wheel_key}_t"] = data.get("temperature_c")
+            wheel_key = wheel.lower()
+            payload_data[f"t_{wheel_key}_p"] = round(safe_val(data.get("pressure_psi", 0)), 2)
+            payload_data[f"t_{wheel_key}_t"] = round(safe_val(data.get("temperature_c", 0)), 1)
 
         try:
             payload = json.dumps(payload_data, separators=(",", ":"))
-            # 以下の行を変更: 機体IDを付与せず、configの設定("sensor/motec")をそのまま使う
-            full_topic = config.MQTT_TOPIC 
-            self.client.publish(full_topic, payload, qos=0)
-
+            self.client.publish(config.MQTT_TOPIC, payload, qos=0)
         except Exception as e:
             logger.error(f"MQTT Publish Failed: {e}")

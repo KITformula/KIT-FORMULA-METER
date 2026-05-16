@@ -10,6 +10,8 @@ wheels/
 .venv
 
 fuel_state.json
+service_account.json
+tire_distance_state.json
 
 # Logs
 logs/

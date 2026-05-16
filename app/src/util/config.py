@@ -1,4 +1,5 @@
 import os
+
 import dotenv
 
 # .env ファイルをロード
@@ -38,12 +39,17 @@ GPS_LAP_COOLDOWN_SEC = float(os.environ.get("GPS_LAP_COOLDOWN_SEC", 10.0))
 # --- MQTT 設定 ---
 # --- MQTT 設定 ---
 MQTT_BROKER_URL = os.environ.get(
-    "MQTT_BROKER_URL", "100.114.150.1"  # ← ここをHiveMQからローカルIPに変更
+    "MQTT_BROKER_URL",
+    "100.114.150.1",  # ← ここをHiveMQからローカルIPに変更
 )
-MQTT_BROKER_PORT = int(os.environ.get("MQTT_BROKER_PORT", 1883)) # ← 8883から1883へ変更
-MQTT_USERNAME = os.environ.get("MQTT_USERNAME", "") # ← 認証を使わない場合は空にしておくのが安全です
-MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD", "") # ← 同上
-MQTT_TOPIC = os.environ.get("MQTT_TOPIC", "sensor/motec") # ← トピック名を指定のものに変更
+MQTT_BROKER_PORT = int(os.environ.get("MQTT_BROKER_PORT", 1883))  # ← 8883から1883へ変更
+MQTT_USERNAME = os.environ.get(
+    "MQTT_USERNAME", ""
+)  # ← 認証を使わない場合は空にしておくのが安全です
+MQTT_PASSWORD = os.environ.get("MQTT_PASSWORD", "")  # ← 同上
+MQTT_TOPIC = os.environ.get(
+    "MQTT_TOPIC", "sensor/motec"
+)  # ← トピック名を指定のものに変更
 MQTT_KEEP_ALIVE_SEC = int(os.environ.get("MQTT_KEEP_ALIVE_SEC", 10))
 
 # --- PlotJuggler / UDP Telemetry 設定 ---

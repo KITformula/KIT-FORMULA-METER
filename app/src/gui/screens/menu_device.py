@@ -5,21 +5,20 @@ from PyQt5.QtWidgets import QLabel, QVBoxLayout, QListWidget, QWidget
 
 class DeviceMenuScreen(QWidget):
     requestOpenGoPro = pyqtSignal()
-    requestOpenRadiatorFan = pyqtSignal() # シグナル追加
-    requestOpenWaterPump = pyqtSignal()   # シグナル追加
+    requestOpenRadiatorFan = pyqtSignal()
+    requestOpenWaterPump = pyqtSignal()
     requestBack = pyqtSignal()
 
     def __init__(self):
         super().__init__()
         self.layout = QVBoxLayout()
-        # タイトル色を orange に変更
-        self.layout.addWidget(QLabel("DEVICES", alignment=Qt.AlignCenter, 
+        self.layout.addWidget(QLabel("DEVICES", alignment=Qt.AlignCenter,
                                      styleSheet="font-size: 32px; font-weight: bold; color: orange; margin-bottom: 10px;"))
-        
+
         self.list = QListWidget()
         # 選択時の背景色を #8B4500、枠線を orange に変更
         self.list.setStyleSheet("""
-            QListWidget { font-size: 40px; background-color: #222; color: white; border: 2px solid #555; } 
+            QListWidget { font-size: 40px; background-color: #222; color: white; border: 2px solid #555; }
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #8B4500; border: 2px solid orange; }""")
         self.list.addItems(["1. GoPro Control >", "2. << BACK"])
@@ -116,7 +115,7 @@ class GoProMenuScreen(QWidget):
         
         self.list = QListWidget()
         self.list.setStyleSheet("""
-            QListWidget { font-size: 40px; background-color: #222; color: white; } 
+            QListWidget { font-size: 40px; background-color: #222; color: white; }
             QListWidget::item { padding: 20px; }
             QListWidget::item:selected { background-color: #008B8B; border: 2px solid #0FF; }
         """)

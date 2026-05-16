@@ -1,5 +1,6 @@
 import logging
 import sys
+import time
 from PyQt5.QtCore import QObject, QTimer, pyqtSlot, Qt
 from PyQt5.QtWidgets import QApplication
 
@@ -41,6 +42,8 @@ class Application(QObject, WindowListener):
 
         self.gopro_connected = True
         self.is_auto_recording = False
+        self._rpm_high_since = None
+        self._rpm_low_since = None
 
         if config.debug:
             print("★ App: DEBUG Mode (GPS Mock Enabled)")
@@ -103,6 +106,8 @@ class Application(QObject, WindowListener):
         pump_val = self.settings.get("water_pump", 0)
         self.hardware_service.set_radiator_fan(fan_val)
         self.hardware_service.set_water_pump(pump_val)
+        self.vehicle_service.dash_info.radiatorFan = fan_val
+        self.vehicle_service.dash_info.waterPump = pump_val
 
         # ★追加: 初期設定をGUIに渡す
         self.window = MainDisplayWindow(self, initial_settings=self.settings.settings)
@@ -197,12 +202,16 @@ class Application(QObject, WindowListener):
         print(f"★ Radiator Fan Changed to: {percent}%")
         self.settings.set("radiator_fan", percent)
         self.hardware_service.set_radiator_fan(percent)
+        if self.vehicle_service:
+            self.vehicle_service.dash_info.radiatorFan = percent
 
     @pyqtSlot(int)
     def change_water_pump(self, percent: int):
         print(f"★ Water Pump Changed to: {percent}%")
         self.settings.set("water_pump", percent)
         self.hardware_service.set_water_pump(percent)
+        if self.vehicle_service:
+            self.vehicle_service.dash_info.waterPump = percent
 
     @pyqtSlot()
     def save_states_periodically(self):
@@ -292,17 +301,30 @@ class Application(QObject, WindowListener):
             self.current_gps_data,
         )
         
-        # GoPro Auto Rec
+        # GoPro Auto Rec (3-second debounce for both start and stop)
         if self.gopro_connected:
+            now = time.monotonic()
             current_rpm = self.vehicle_service.dash_info.rpm
-            if current_rpm >= 1500 and not self.is_auto_recording:
-                print(f"★ Engine Started (RPM {current_rpm}): Auto-Starting GoPro Recording")
-                self.hardware_service.gopro_worker.send_command_record_start()
-                self.is_auto_recording = True
-            elif current_rpm < 500 and self.is_auto_recording:
-                print(f"★ Engine Stopped (RPM {current_rpm}): Auto-Stopping GoPro Recording")
-                self.hardware_service.gopro_worker.send_command_record_stop()
-                self.is_auto_recording = False
+
+            if current_rpm >= 1500:
+                self._rpm_low_since = None
+                if self._rpm_high_since is None:
+                    self._rpm_high_since = now
+                elif not self.is_auto_recording and (now - self._rpm_high_since) >= 3.0:
+                    print(f"★ Engine Running 3s (RPM {current_rpm}): Auto-Starting GoPro Recording")
+                    self.hardware_service.gopro_worker.send_command_record_start()
+                    self.is_auto_recording = True
+            elif current_rpm < 500:
+                self._rpm_high_since = None
+                if self._rpm_low_since is None:
+                    self._rpm_low_since = now
+                elif self.is_auto_recording and (now - self._rpm_low_since) >= 3.0:
+                    print(f"★ Engine Stopped 3s (RPM {current_rpm}): Auto-Stopping GoPro Recording")
+                    self.hardware_service.gopro_worker.send_command_record_stop()
+                    self.is_auto_recording = False
+            else:
+                self._rpm_high_since = None
+                self._rpm_low_since = None
 
         if self.window is not None:
             daily_km, total_km = self.telemetry_service.mileage_tracker.get_mileage()
@@ -317,7 +339,9 @@ class Application(QObject, WindowListener):
 
             if hasattr(self.window, 'dashboard2'):
                 self.window.dashboard2.updateDashboard(
-                    self.vehicle_service.dash_info
+                    self.vehicle_service.dash_info,
+                    self.vehicle_service.fuel_percentage,
+                    self.latest_tpms_data,
                 )
 
     @pyqtSlot(int)

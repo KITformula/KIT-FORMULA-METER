@@ -1,20 +1,30 @@
 from PyQt5.QtCore import QObject, pyqtSignal
-from gpiozero import RotaryEncoder, Button  # Buttonを追加
 import logging
 
 logger = logging.getLogger(__name__)
+
+try:
+    from gpiozero import RotaryEncoder, Button
+    GPIOZERO_AVAILABLE = True
+except ImportError:
+    GPIOZERO_AVAILABLE = False
+    logger.warning("gpiozero not available. EncoderWorker running in mock mode (keyboard input).")
 
 
 class EncoderWorker(QObject):
     rotated_cw = pyqtSignal()
     rotated_ccw = pyqtSignal()
-    button_pressed = pyqtSignal()  # これを追加
+    button_pressed = pyqtSignal()
     button_released = pyqtSignal()
 
     def __init__(self, pin_a=20, pin_b=21, pin_sw=18, parent=None):
         super().__init__(parent)
         self.rotor = None
         self.button = None
+
+        if not GPIOZERO_AVAILABLE:
+            logger.info("EncoderWorker: mock mode (no GPIO). Use keyboard arrows + Enter.")
+            return
 
         try:
             # ロータリーエンコーダー初期化
@@ -24,12 +34,10 @@ class EncoderWorker(QObject):
 
             # スイッチピンが指定されていれば初期化
             if pin_sw is not None:
-                # ★修正: bounce_time を設定してチャタリング(誤検知)を防ぐ
-                # 0.05秒(50ms)以内の信号変化を無視します
+                # bounce_time を設定してチャタリング(誤検知)を防ぐ
                 self.button = Button(pin_sw, bounce_time=0.05)
                 self.button.when_pressed = self._on_button_press
                 self.button.when_released = self._on_button_release
-
 
             logger.info(f"Encoder init: A={pin_a}, B={pin_b}, SW={pin_sw}")
         except Exception as e:

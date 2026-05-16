@@ -1,3 +1,4 @@
+import math
 import threading
 import time
 import zlib
@@ -46,9 +47,9 @@ class MockMachine:
             packet[14:16] = (round(self.lambda1 * 1000) & 0xFFFF).to_bytes(2, "big")
             
             packet[24:26] = (round(self.fuelPressure * 10) & 0xFFFF).to_bytes(2, "big")
-            packet[26:28] = (round(self.oilTemperature * 10) & 0xFFFF).to_bytes(2, "big")
-            packet[28:30] = (round(self.oilPressure * 10) & 0xFFFF).to_bytes(2, "big")
-            packet[30:32] = (round(self.gearVoltage * 100) & 0xFFFF).to_bytes(2, "big")
+            packet[30:32] = (round(self.gearVoltage * 1000) & 0xFFFF).to_bytes(2, "big")  # 0.001V/bit
+            packet[43:45] = (round(self.oilPressure * 10) & 0xFFFF).to_bytes(2, "big")
+            packet[45:47] = (round(self.oilTemperature * 10) & 0xFFFF).to_bytes(2, "big")
             packet[48:50] = (round(self.batteryVoltage * 100) & 0xFFFF).to_bytes(2, "big")
 
             # Fuel Used (Bytes 92:93)
@@ -96,47 +97,70 @@ class MockCanSender:
         now = time.time()
         dt = now - self.last_update_time
         self.last_update_time = now
-        
-        # 時間ベースの変動 (既存ロジック)
-        t_ms = int(now * 1000)
-        
-        # RPM: 2500〜14500 の間で変動
-        self.machine.rpm = 2500 + (t_ms % 12000)
-        
-        # TPS: 0〜100% の間で変動
-        self.machine.throttlePosition = (t_ms % 1001) / 10.0
-        
-        # その他のパラメータ
-        self.machine.engineTemperature = 50 + (t_ms % 400) / 10.0
-        self.machine.oilTemperature = 90 + (t_ms % 400) / 10.0
-        self.machine.oilPressure = 30.0 + (t_ms % 70) / 0.1
-        self.machine.gearVoltage = 0.5 + (t_ms % 4501) / 1000.0
-        self.machine.batteryVoltage = 12.0 + (t_ms % 200) / 100.0
-        self.machine.fuelPressure = 300.0 + (t_ms % 200) / 10.0
-        self.machine.manifoldPressure = 100.0 + (t_ms % 5000) / 50.0 
-        self.machine.lambda1 = 0.8 + (t_ms % 4000) / 10000.0
-        
-        # ★ 燃料消費シミュレーション
-        # 基本消費量 + RPM依存 + スロットル依存 (mL/sec)
-        # 例: アイドリング0.5ml/s, 全開で最大10ml/sくらいと仮定
+
+        t = now  # 秒単位の時刻
+
+        # 全パラメータ 10秒周期 (2π/10 ≈ 0.628)、位相を1ずつずらして同時ピークを回避
+        F = 0.628
+
+        # RPM: 0〜14500
+        self.machine.rpm = int(7250 + 7250 * math.sin(t * F + 0))
+
+        # TPS: 0〜100%
+        self.machine.throttlePosition = round(50 + 50 * math.sin(t * F + 1), 1)
+
+        # 水温: 50〜125°C（LOW<60, MIDDLE<100, WARNING<118, HIGH>=118 を全通過）
+        self.machine.engineTemperature = round(87.5 + 37.5 * math.sin(t * F + 2), 1)
+
+        # 油温: 90〜150°C（LOW<120, HIGH>=140 を全通過）
+        self.machine.oilTemperature = round(120 + 30 * math.sin(t * F + 3), 1)
+
+        # 油圧: RPMに比例して 0〜250 kPa
+        rpm_ratio = max(0.0, self.machine.rpm / 14500.0)
+        self.machine.oilPressure = round(250 * rpm_ratio, 1)
+
+        # ギア: RPMに応じた正確な電圧（N〜6速を全通過）
+        # EACH_VOLTAGES = [3.58, 2.04, 1.54, 1.19, 0.94, 0.65, 0.37] (N,1,2,3,4,5,6)
+        rpm = self.machine.rpm
+        if rpm < 1500:
+            self.machine.gearVoltage = 3.58    # N
+        elif rpm < 4000:
+            self.machine.gearVoltage = 2.04    # 1速
+        elif rpm < 5500:
+            self.machine.gearVoltage = 1.54    # 2速
+        elif rpm < 7000:
+            self.machine.gearVoltage = 1.19    # 3速
+        elif rpm < 8500:
+            self.machine.gearVoltage = 0.94    # 4速
+        elif rpm < 10000:
+            self.machine.gearVoltage = 0.65    # 5速
+        else:
+            self.machine.gearVoltage = 0.37    # 6速
+
+        # バッテリー: 10.0〜15.0V（LOW<11V を含む全レンジ）
+        self.machine.batteryVoltage = round(12.5 + 2.5 * math.sin(t * F + 4), 2)
+
+        # 燃料圧力: 0〜400 kPa（LOW<50 を含む）
+        self.machine.fuelPressure = round(200 + 200 * math.sin(t * F + 5), 1)
+
+        # 吸気圧: 30〜150 kPa
+        self.machine.manifoldPressure = round(90 + 60 * math.sin(t * F + 6), 1)
+
+        # Lambda: 0.70〜1.30（リッチ〜リーン全域）
+        self.machine.lambda1 = round(1.0 + 0.3 * math.sin(t * F + 7), 3)
+
+        # 燃料消費シミュレーション
         rpm_factor = (self.machine.rpm / 15000.0) * 8.0
         tps_factor = (self.machine.throttlePosition / 100.0) * 2.0
         base_flow = 0.2
-        
         current_flow_ml_sec = base_flow + rpm_factor + tps_factor
-        
-        # 今回のステップ(dt秒)で消費した量を加算
         consumed_this_step = current_flow_ml_sec * dt
         self.simulated_total_fuel_ml += consumed_this_step
-        
-        # ECUのRaw値に変換 (逆算: mL / SCALING)
-        # SCALING = 0.1666... なので、Raw = mL * 6 くらい
+
         if config.FUEL_USED_SCALING > 0:
             raw_value = int(self.simulated_total_fuel_ml / config.FUEL_USED_SCALING)
         else:
             raw_value = int(self.simulated_total_fuel_ml)
-
-        # 16bit (65535) でループさせる (実車ECUの挙動を模倣)
         self.machine.fuelUsedRaw = raw_value % 65536
 
     def sendEvery(self):
